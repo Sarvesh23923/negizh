@@ -44,6 +44,16 @@ body {
   font-family: var(--font-sans);
 }
 
+/* Held until the hero entrance is ready (see the head script in layout.tsx).
+   Fails safe: shown after 4s even if scripts never run. */
+html[data-anim] .hero {
+  visibility: hidden;
+  animation: hero-failsafe 0s 4s forwards;
+}
+@keyframes hero-failsafe {
+  to { visibility: visible; }
+}
+
 ::selection {
   background: var(--color-zari-400);
   color: var(--color-rani-950);

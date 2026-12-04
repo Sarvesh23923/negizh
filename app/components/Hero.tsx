@@ -92,6 +92,9 @@ export default function Hero() {
           .from(".fan-glow", { opacity: 0, scale: 0.7, duration: 2.4 }, 0.8)
           .from(".saree-picker", { autoAlpha: 0, x: 24, duration: 1.4 }, 2.2);
 
+        // Every starting position is set: show the hero for its entrance.
+        gsap.set(root.current, { visibility: "visible" });
+
         // Exit: as the page scrolls on, the saree gathers its pleats and
         // lifts away slower than the words, which rise and fade first.
         gsap
@@ -412,7 +415,7 @@ export default function Hero() {
   return (
     <section
       ref={root}
-      className="relative isolate flex min-h-svh flex-col overflow-hidden"
+      className="hero relative isolate flex min-h-svh flex-col overflow-hidden"
       aria-labelledby="hero-title"
     >
       <div
