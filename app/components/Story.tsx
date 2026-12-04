@@ -97,18 +97,45 @@ export default function Story() {
           y += n.offsetTop;
           n = n.offsetParent as HTMLElement | null;
         }
-        return { x: x + el.offsetWidth / 2, y: y + el.offsetHeight / 2 };
+        return { x, y, w: el.offsetWidth, h: el.offsetHeight };
+      };
+      const centre = (el: HTMLElement) => {
+        const o = offsetIn(el);
+        return { x: o.x + o.w / 2, y: o.y + o.h / 2 };
       };
       const buildThread = () => {
-        const pts = gsap.utils.toArray<HTMLElement>(".medallion", journey).map(offsetIn);
-        if (!pts.length) return;
+        const meds = gsap.utils.toArray<HTMLElement>(".medallion", journey);
+        if (!meds.length) return;
         threadSvg.setAttribute("viewBox", `0 0 ${journey.offsetWidth} ${journey.offsetHeight}`);
+        const pts = meds.map(centre);
         let d = `M${pts[0].x} ${pts[0].y}`;
-        for (let k = 1; k < pts.length; k++) {
-          const a = pts[k - 1];
-          const b = pts[k];
-          const dy = (b.y - a.y) * 0.55;
-          d += ` C${a.x} ${a.y + dy} ${b.x} ${b.y - dy} ${b.x} ${b.y}`;
+
+        if (window.matchMedia("(min-width: 1024px)").matches) {
+          // side by side: the thread swings from medallion to medallion
+          for (let k = 1; k < pts.length; k++) {
+            const a = pts[k - 1];
+            const b = pts[k];
+            const dy = (b.y - a.y) * 0.55;
+            d += ` C${a.x} ${a.y + dy} ${b.x} ${b.y - dy} ${b.x} ${b.y}`;
+          }
+        } else {
+          // stacked: leave each medallion, run down the margin beside the
+          // words like a selvedge stitch, then turn into the next medallion
+          const copies = gsap.utils.toArray<HTMLElement>(".stage-copy", journey).map(offsetIn);
+          const r = meds[0].offsetWidth / 2;
+          pts.forEach((m, k) => {
+            const cp = copies[k];
+            const gx = cp.x + 4;
+            const top = cp.y + 8;
+            const bottom = cp.y + cp.h;
+            const out = m.y + r * 0.86;
+            d += ` L${m.x} ${out} C${m.x} ${top - 10} ${gx} ${out + 6} ${gx} ${top} L${gx} ${bottom}`;
+            const next = pts[k + 1];
+            if (next) {
+              const into = next.y - r * 0.86;
+              d += ` C${gx} ${bottom + 70} ${next.x} ${into - 50} ${next.x} ${into} L${next.x} ${next.y}`;
+            }
+          });
         }
         thread.setAttribute("d", d);
       };
@@ -394,7 +421,7 @@ export default function Story() {
         aria-label="How a saree is chosen"
         className="journey relative mx-auto max-w-[1440px] space-y-32 px-6 py-28 sm:px-10 lg:space-y-52 lg:px-16 lg:py-44"
       >
-        <svg aria-hidden className="journey-svg pointer-events-none absolute inset-0 hidden h-full w-full overflow-visible lg:block">
+        <svg aria-hidden className="journey-svg pointer-events-none absolute inset-0 h-full w-full overflow-visible">
           <path className="journey-thread" />
         </svg>
 
@@ -438,7 +465,7 @@ export default function Story() {
               </div>
             </div>
 
-            <div className={`stage-copy relative lg:col-span-6 ${i % 2 ? "lg:order-1 lg:col-start-2" : "lg:col-start-7"}`}>
+            <div className={`stage-copy relative pl-7 lg:col-span-6 lg:pl-0 ${i % 2 ? "lg:order-1 lg:col-start-2" : "lg:col-start-7"}`}>
               <h3 className="stage-word font-display text-[clamp(4rem,9vw,6rem)] leading-none text-silk">
                 {st.word}
               </h3>

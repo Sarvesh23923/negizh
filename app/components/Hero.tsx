@@ -43,6 +43,12 @@ const partAngle = (i: number, idx: number) => {
 /* Drifting petals: fixed starting columns so server and client agree. */
 const DRIFT = [4, 13, 22, 31, 40, 48, 57, 64, 72, 80, 88, 95];
 
+/* Touch keeps targeting the element the finger first landed on, so look at
+   everything under the finger now. The pleat boxes overlap; only the clipped
+   fabric counts. */
+const touchesFabric = (e: PointerEvent) =>
+  document.elementsFromPoint(e.clientX, e.clientY).some((el) => el.classList.contains("pleat"));
+
 export default function Hero() {
   const root = useRef<HTMLElement>(null);
   const scope = useRef<Scope | null>(null);
@@ -100,7 +106,9 @@ export default function Hero() {
         gsap
           .timeline({
             defaults: { ease: "none" },
-            scrollTrigger: { trigger: root.current, start: "top top", end: "bottom top", scrub: 0.6 },
+            // Starts once the hero's bottom reaches the screen's bottom: on desktop that's
+            // the first scroll; on phones (taller hero) only after the drape and picker are seen.
+            scrollTrigger: { trigger: root.current, start: "bottom bottom", end: "bottom top", scrub: 0.6 },
           })
           .to(".hero-copy", { yPercent: -28, autoAlpha: 0 }, 0)
           .to(".fan", { scaleX: 0.5 }, 0)
@@ -176,7 +184,9 @@ export default function Hero() {
       });
 
       // A hand replaces the cursor over the pleats, as if feeling the fabric.
-      mm.add("(hover: hover) and (pointer: fine)", () => {
+      // Mouse: follows the pointer. Touch: appears under the finger while it
+      // rests on the fabric.
+      mm.add("(hover: hover) and (pointer: fine), (hover: none)", () => {
         const fan = root.current!.querySelector<HTMLElement>(".fan")!;
         const hand = root.current!.querySelector<HTMLElement>(".hand-cursor")!;
         const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -203,9 +213,15 @@ export default function Hero() {
         };
 
         let lastX = 0;
+        let pressed = false;
         const move = (e: PointerEvent) => {
-          const onFabric =
-            e.pointerType === "mouse" && !!(e.target as Element).closest(".pleat");
+          const mouse = e.pointerType === "mouse";
+          if (!mouse && !pressed) return;
+          // touch captures the pointer, so hit-test the point under the finger
+          const onFabric = mouse
+            ? !!(e.target as Element).closest(".pleat")
+            : touchesFabric(e);
+          if (!shown && onFabric) lastX = e.clientX;
           setShown(onFabric, e);
           if (onFabric) {
             x(e.clientX);
@@ -215,18 +231,31 @@ export default function Hero() {
           lastX = e.clientX;
         };
         const leave = () => setShown(false);
-        const press = () => {
+        const press = (e: PointerEvent) => {
+          if (e.pointerType !== "mouse") {
+            pressed = true;
+            move(e);
+          }
           if (shown) gsap.fromTo(hand, { scale: 0.88 }, { scale: 1, duration: 0.5, ease: "back.out(3)" });
+        };
+        const lift = (e: PointerEvent) => {
+          if (e.pointerType === "mouse") return;
+          pressed = false;
+          setShown(false);
         };
 
         fan.addEventListener("pointermove", move);
         fan.addEventListener("pointerleave", leave);
         fan.addEventListener("pointerdown", press);
+        fan.addEventListener("pointerup", lift);
+        fan.addEventListener("pointercancel", lift);
         return () => {
           fan.style.cursor = "";
           fan.removeEventListener("pointermove", move);
           fan.removeEventListener("pointerleave", leave);
           fan.removeEventListener("pointerdown", press);
+          fan.removeEventListener("pointerup", lift);
+          fan.removeEventListener("pointercancel", lift);
         };
       });
     },
@@ -350,21 +379,39 @@ export default function Hero() {
         const deg = (Math.atan2(dx, dy) * 180) / Math.PI;
         return Math.min(PLEATS - 1, Math.max(0, Math.round(MID - deg / STEP)));
       };
+      // Touch captures the pointer to where the finger landed, so hit-test
+      // the point under the finger rather than the event target.
+      const onFabric = (e: PointerEvent) =>
+        e.pointerType === "mouse"
+          ? !!(e.target as Element).closest(".pleat")
+          : touchesFabric(e);
+
+      let touching = false;
+      let lastTouch = 0;
+      let rest: ReturnType<typeof setTimeout> | undefined;
+      const partTo = (idx: number, duration = 750) => {
+        current = idx;
+        animate(wraps, {
+          rotate: (_: unknown, i = 0) => baseAngle(i) + partAngle(i, idx),
+          duration,
+          ease: "outQuart",
+        });
+      };
       const part = (e: PointerEvent) => {
         if (busy) return;
+        if (e.pointerType !== "mouse") {
+          if (e.type === "pointerdown") touching = true;
+          if (!touching) return;
+          lastTouch = performance.now();
+        }
+        clearTimeout(rest);
         // part only when touching the fabric, not the empty corners beside it
-        if (!(e.target as Element).closest(".pleat")) {
+        if (!onFabric(e)) {
           if (current !== -1) settle();
           return;
         }
         const idx = pleatAt(e);
-        if (idx === current) return;
-        current = idx;
-        animate(wraps, {
-          rotate: (_: unknown, i = 0) => baseAngle(i) + partAngle(i, idx),
-          duration: 750,
-          ease: "outQuart",
-        });
+        if (idx !== current) partTo(idx);
       };
       const settle = () => {
         if (busy) return;
@@ -376,14 +423,54 @@ export default function Hero() {
           ease: "outBack(1.3)",
         });
       };
+      // a finger lifting leaves the fold open a moment before it falls back
+      const release = (e: PointerEvent) => {
+        if (e.pointerType === "mouse") return;
+        touching = false;
+        clearTimeout(rest);
+        rest = setTimeout(settle, 900);
+      };
+      const leave = (e: PointerEvent) => {
+        if (e.pointerType === "mouse") settle();
+      };
+
+      // Phones have no hover, so now and then a hand seems to run across
+      // the pleats on its own: an invitation to touch them.
+      const touchOnly = window.matchMedia("(hover: none)").matches;
+      let runTimer: ReturnType<typeof setTimeout> | undefined;
+      const run = () => {
+        const r = fan.getBoundingClientRect();
+        const inView = r.bottom > 0 && r.top < window.innerHeight;
+        const idle = performance.now() - lastTouch > 6000;
+        if (!busy && !touching && current === -1 && inView && idle && !document.hidden) {
+          const from = Math.random() < 0.5 ? 0 : PLEATS - 1;
+          for (let k = 0; k < PLEATS; k++) {
+            const idx = from === 0 ? k : PLEATS - 1 - k;
+            setTimeout(() => {
+              if (!busy && !touching) partTo(idx, 520);
+            }, k * 130);
+          }
+          setTimeout(() => {
+            if (!touching) settle();
+          }, PLEATS * 130 + 260);
+        }
+        runTimer = setTimeout(run, 7000);
+      };
+      if (touchOnly) runTimer = setTimeout(run, 3600);
 
       fan.addEventListener("pointermove", part);
       fan.addEventListener("pointerdown", part);
-      fan.addEventListener("pointerleave", settle);
+      fan.addEventListener("pointerup", release);
+      fan.addEventListener("pointercancel", release);
+      fan.addEventListener("pointerleave", leave);
       return () => {
+        clearTimeout(rest);
+        clearTimeout(runTimer);
         fan.removeEventListener("pointermove", part);
         fan.removeEventListener("pointerdown", part);
-        fan.removeEventListener("pointerleave", settle);
+        fan.removeEventListener("pointerup", release);
+        fan.removeEventListener("pointercancel", release);
+        fan.removeEventListener("pointerleave", leave);
       };
     });
 
@@ -391,16 +478,19 @@ export default function Hero() {
   }, []);
 
   /* swipe the drape on touch screens */
-  const swipe = useRef<{ x: number; y: number } | null>(null);
+  // a quick flick changes the saree; a slow drag is a hand feeling the pleats
+  const swipe = useRef<{ x: number; y: number; t: number } | null>(null);
   const onFanDown = (e: React.PointerEvent) => {
-    if (e.pointerType !== "mouse") swipe.current = { x: e.clientX, y: e.clientY };
+    if (e.pointerType !== "mouse")
+      swipe.current = { x: e.clientX, y: e.clientY, t: e.timeStamp };
   };
   const onFanUp = (e: React.PointerEvent) => {
     const s = swipe.current;
     swipe.current = null;
     if (!s) return;
     const dx = e.clientX - s.x;
-    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(e.clientY - s.y)) {
+    const quick = e.timeStamp - s.t < 320;
+    if (quick && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(e.clientY - s.y)) {
       show(active + (dx < 0 ? 1 : -1), true);
     }
   };

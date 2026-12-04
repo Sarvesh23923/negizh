@@ -54,6 +54,14 @@ html[data-anim] .hero {
   to { visibility: visible; }
 }
 
+/* no stranded single words: balanced headings, tidy paragraph endings */
+h1, h2, h3, blockquote {
+  text-wrap: balance;
+}
+p {
+  text-wrap: pretty;
+}
+
 ::selection {
   background: var(--color-zari-400);
   color: var(--color-rani-950);
@@ -350,21 +358,29 @@ a {
     mask-image: linear-gradient(to bottom, black 40%, transparent);
   }
 
+  /* label fits within the saree's own slot on the rod: wraps on phones */
   .hang-name {
     display: none;
     position: absolute;
     top: 100%;
-    left: -70%;
-    right: -70%;
-    margin-top: 16px;
+    left: -10%;
+    right: -10%;
+    margin-top: 12px;
     text-align: center;
-    white-space: nowrap;
+    text-wrap: balance;
     font-family: var(--font-display);
-    font-size: 0.85rem;
+    font-size: 0.8rem;
+    line-height: 1.15;
     color: var(--color-silk);
   }
   @media (min-width: 640px) {
-    .hang-name { font-size: 1.1rem; }
+    .hang-name {
+      left: -45%;
+      right: -45%;
+      margin-top: 16px;
+      white-space: nowrap;
+      font-size: 1.1rem;
+    }
   }
 
   [data-motion] .hang-name {
@@ -425,6 +441,10 @@ a {
     line-height: 1;
     color: transparent;
     -webkit-text-stroke: 1px rgb(235 195 90 / 0.16);
+  }
+  /* on narrow screens the ghost word sits on the real heading: desktop only */
+  @media (max-width: 1023px) {
+    .ghost-text { display: none; }
   }
 
   .med-glow {
